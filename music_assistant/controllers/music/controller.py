@@ -490,6 +490,9 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
             f"{search_query}-{'-'.join(sorted([mt.value for mt in media_types]))}-{limit}-"
             f"{int(include_library)}-{','.join(search_providers)}"
         )
+        if not include_library:
+            # Old provider-only combined results may have excluded library-mapped items.
+            cache_key += "-catalogue-v2"
         if cache := await self.mass.cache.get(
             key=cache_key,
             provider=self.domain,
@@ -500,11 +503,12 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
         # Check if the search query is a streaming provider public shareable URL
         if (url_result := await self._search_shareable_url(search_query)) is not None:
             return url_result
-        # handle normal global search by querying the library and all providers
-        # the library is always searched first: it is fast and its results are used
-        # to deduplicate provider results and to skip provider searches for media
-        # types that already have a (near) exact match in the library
-        library_results = await self.search_library(search_query, media_types, limit=limit)
+        # Library rows can replace duplicate provider rows only when returned.
+        library_results = (
+            await self.search_library(search_query, media_types, limit=limit)
+            if include_library
+            else SearchResults()
+        )
         results_per_provider: list[SearchResults] = []
         if include_library:
             results_per_provider.append(library_results)

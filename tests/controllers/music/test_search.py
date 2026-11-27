@@ -355,6 +355,53 @@ async def test_search_dedup_filters_provider_items_already_in_library() -> None:
     assert [track.item_id for track in result.tracks] == ["lib1", "track2"]
 
 
+async def test_provider_only_keeps_library_mapped_catalogue_items() -> None:
+    """A mapped item survives provider-only search with fresh or cached provider results."""
+    provider_id = "apple_music--fixture"
+    provider = _make_search_provider(provider_id, domain="apple_music")
+    library_artist = _make_library_artist("Fleetwood Mac", "apple_music")
+    apple_artist = Artist(
+        item_id="artist1", provider=provider_id, name="Fleetwood Mac", provider_mappings=set()
+    )
+    other_artist = Artist(
+        item_id="artist2", provider=provider_id, name="Another Artist", provider_mappings=set()
+    )
+    catalogue = SearchResults(artists=[apple_artist, other_artist])
+    provider.search.return_value = catalogue
+    controller = _make_controller([provider])
+    library_search = AsyncMock(return_value=SearchResults(artists=[library_artist]))
+    controller.search_library = library_search  # type: ignore[method-assign]
+    old_key = f"Fleetwood Mac-artist-5-0-{provider_id}"
+    cache = {("music", old_key): SearchResults(artists=[other_artist])}
+
+    async def cache_get(*, provider: str, key: str, **_kwargs: Any) -> SearchResults | None:
+        return cache.get((provider, key))
+
+    async def cache_set(*, provider: str, key: str, data: dict[str, Any], **_kwargs: Any) -> None:
+        cache[provider, key] = SearchResults.from_dict(data)
+
+    controller.mass.cache.get.side_effect = cache_get  # type: ignore[attr-defined]
+    controller.mass.cache.set.side_effect = cache_set  # type: ignore[attr-defined]
+    query = "Fleetwood Mac"
+    types = [MediaType.ARTIST]
+
+    fresh = await controller.search(query, types, limit=5, providers=[provider_id])
+    assert [artist.item_id for artist in fresh.artists] == ["artist1", "artist2"]
+    library_search.assert_not_awaited()
+    provider.search.assert_awaited_once()
+
+    # Keep the warm provider result while forcing the scope-specific combined cache to miss.
+    for key in tuple(cache):
+        if key[0] == "music" and key[1] != old_key:
+            del cache[key]
+    combined = await controller.search(query, types, limit=5, providers=[provider_id, "library"])
+    assert [artist.item_id for artist in combined.artists] == ["lib1", "artist2"]
+    warm = await controller.search(query, types, limit=5, providers=[provider_id])
+    assert [artist.item_id for artist in warm.artists] == ["artist1", "artist2"]
+    library_search.assert_awaited_once()
+    provider.search.assert_awaited_once()
+
+
 async def test_search_includes_genre_results_from_library() -> None:
     """Genre results from the library search end up in the combined search result."""
     library_genre = Genre(

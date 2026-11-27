@@ -16,5 +16,5 @@ COPY verify_image.py /opt/ma1759-diagnostic/verify_image.py
 RUN /app/venv/bin/python -I -B /opt/ma1759-diagnostic/verify_image.py
 
 LABEL org.opencontainers.image.title="MA1759 candidate-only diagnostic overlay" \
-      org.opencontainers.image.revision="4b2332d0a16f4c10aacf406170c2d5a09dc17dac" \
+      org.opencontainers.image.revision="a07290b33d07982d3bb91f6dd810cfbf5df26648" \
       org.opencontainers.image.description="Source-only five-module diagnostic candidate; no NAS installation or Production authority"

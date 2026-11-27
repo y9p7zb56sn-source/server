@@ -25,7 +25,7 @@ REQUIRED_MODULES = frozenset(
         "music_assistant/providers/apple_music/readonly_diagnostic_1759.py",
     }
 )
-REQUIRED_SOURCE = "4b2332d0a16f4c10aacf406170c2d5a09dc17dac"
+REQUIRED_SOURCE = "a07290b33d07982d3bb91f6dd810cfbf5df26648"
 REQUIRED_IMAGE = "sha256:e681b6aeedb25e639860b8c1e687578377277c2930908e3fa4cc7605501335ed"
 
 

@@ -11,15 +11,18 @@ repository pinned an earlier provider source. It does **not** build this
 diagnostic. The new collector is part of the cumulative five-module runtime
 delta from verified native fork baseline
 `e48f9ba8f2dd2a5db17ffc112cdb563795fcdcba` to source reference
-`4b2332d0a16f4c10aacf406170c2d5a09dc17dac`:
+`a07290b33d07982d3bb91f6dd810cfbf5df26648`:
 
 | Source module | Git blob (SHA-1) |
 | --- | --- |
-| `music_assistant/controllers/music/controller.py` | `f5d13036f27e03223937df1e9b24a852db9d60d9` |
+| `music_assistant/controllers/music/controller.py` | `2fd0d9a1f60a5e64863832d4b19334ff70e858cf` |
 | `music_assistant/controllers/music/media/tracks.py` | `53746f3f783f2bc7bce2f635dca7293046eb9aed` |
 | `music_assistant/providers/apple_music/provider.py` | `e8ab0338b407306e83f948f3c66db7d0c9f696bd` |
 | `music_assistant/providers/apple_music/recommendations.py` | `4f27b7f0b282376bc08e8c06d0d96b8e25c9e28d` |
 | `music_assistant/providers/apple_music/readonly_diagnostic_1759.py` | `4623d6876f2d0fc9cd875c174616e5d6c23d6e71` |
+
+The controller includes the A04 provider-only Search correction.
+The updated source and packaging pins require exact-head independent review.
 
 These blob values are **Git object IDs, not installed file SHA-256**.
 The pure standard-library `stage.py` verifies all five before creating
@@ -27,9 +30,9 @@ a new staging directory; it writes only the five modules, a fixed Dockerfile,
 a build-time verifier and a SHA-256 manifest. It refuses existing targets,
 changed blobs, symlinks and non-regular source files. It also pins the
 staged `Dockerfile` to reviewed Git blob
-`eb3bd4e2b2b709547aaaf91c454e4d84f7e2013c` and
+`02b176bd0ee3c262b1518cc71e6a310d9154479e` and
 `verify_image.py` to reviewed Git blob
-`a3c7358a29db145ab9e2da487becfe4699c89cac`, independent of
+`d1ae263ef1dbadfe7dbe44cd69e95d2093d7722e`, independent of
 the candidate checkout's current file bytes. Both are rechecked during staging;
 tampering with either blocks creation of the destination. It has no Docker,
 network, credential or live runtime call.

@@ -18,10 +18,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-REVIEWED_SOURCE_COMMIT = "4b2332d0a16f4c10aacf406170c2d5a09dc17dac"
+REVIEWED_SOURCE_COMMIT = "a07290b33d07982d3bb91f6dd810cfbf5df26648"
 REQUIRED_BASE_IMAGE_ID = "sha256:e681b6aeedb25e639860b8c1e687578377277c2930908e3fa4cc7605501335ed"
 MODULE_BLOBS = {
-    "music_assistant/controllers/music/controller.py": ("f5d13036f27e03223937df1e9b24a852db9d60d9"),
+    "music_assistant/controllers/music/controller.py": ("2fd0d9a1f60a5e64863832d4b19334ff70e858cf"),
     "music_assistant/controllers/music/media/tracks.py": (
         "53746f3f783f2bc7bce2f635dca7293046eb9aed"
     ),
@@ -38,8 +38,8 @@ MODULE_BLOBS = {
 # Independently reviewed Git blob identities for the two executable build inputs.
 # Never derive these pins from the files currently being staged.
 DEPLOY_BLOBS = {
-    "Dockerfile": "eb3bd4e2b2b709547aaaf91c454e4d84f7e2013c",
-    "verify_image.py": "a3c7358a29db145ab9e2da487becfe4699c89cac",
+    "Dockerfile": "02b176bd0ee3c262b1518cc71e6a310d9154479e",
+    "verify_image.py": "d1ae263ef1dbadfe7dbe44cd69e95d2093d7722e",
 }
 DEPLOY_FILES = tuple(DEPLOY_BLOBS)
 

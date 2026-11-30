@@ -18,12 +18,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-REVIEWED_SOURCE_COMMIT = "a07290b33d07982d3bb91f6dd810cfbf5df26648"
+REVIEWED_SOURCE_COMMIT = "84b777f4f8d648c71e869cf5a7e92c01c39f5fca"
 REQUIRED_BASE_IMAGE_ID = "sha256:e681b6aeedb25e639860b8c1e687578377277c2930908e3fa4cc7605501335ed"
 MODULE_BLOBS = {
-    "music_assistant/controllers/music/controller.py": ("2fd0d9a1f60a5e64863832d4b19334ff70e858cf"),
+    "music_assistant/controllers/music/controller.py": ("771a2ef5a0e769d7a41f1daed97c27d17b9105fe"),
     "music_assistant/controllers/music/media/tracks.py": (
         "53746f3f783f2bc7bce2f635dca7293046eb9aed"
+    ),
+    "music_assistant/providers/apple_music/media.py": (
+        "ad7405169e3c342488feddaef47488526cf32013"
     ),
     "music_assistant/providers/apple_music/provider.py": (
         "e8ab0338b407306e83f948f3c66db7d0c9f696bd"
@@ -38,8 +41,8 @@ MODULE_BLOBS = {
 # Independently reviewed Git blob identities for the two executable build inputs.
 # Never derive these pins from the files currently being staged.
 DEPLOY_BLOBS = {
-    "Dockerfile": "02b176bd0ee3c262b1518cc71e6a310d9154479e",
-    "verify_image.py": "d1ae263ef1dbadfe7dbe44cd69e95d2093d7722e",
+    "Dockerfile": "509ed2840855c5f1189be7d4a3e8486ada0945e7",
+    "verify_image.py": "8c27e7b3c79cb9fbc87f479c392754ea55834554",
 }
 DEPLOY_FILES = tuple(DEPLOY_BLOBS)
 
@@ -87,7 +90,7 @@ def stage(source_root: Path, destination: Path) -> dict[str, object]:
         if _git_blob_sha(_file_bytes(deployment / name)) != expected_blob:
             raise SourceAdmissionError("MA1759_DEPLOY_BLOB_MISMATCH")
     manifest = {
-        "schema": "ma1759.diagnostic_build_context.v1",
+        "schema": "ma1759.a05_build_context.v1",
         "reviewed_source_commit": REVIEWED_SOURCE_COMMIT,
         "required_base_image_id": REQUIRED_BASE_IMAGE_ID,
         "modules": records,

@@ -494,8 +494,7 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
             # Old provider-only combined results may have excluded library-mapped items.
             cache_key += "-catalogue-v2"
         if limit > 25 and any(
-            (provider := self.mass.get_provider(instance_id))
-            and provider.domain == "apple_music"
+            (provider := self.mass.get_provider(instance_id)) and provider.domain == "apple_music"
             for instance_id in search_providers
         ):
             # A05: old expanded searches may contain only the first Apple page.

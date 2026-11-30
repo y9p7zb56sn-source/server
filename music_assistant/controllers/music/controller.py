@@ -493,6 +493,13 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
         if not include_library:
             # Old provider-only combined results may have excluded library-mapped items.
             cache_key += "-catalogue-v2"
+        if limit > 25 and any(
+            (provider := self.mass.get_provider(instance_id))
+            and provider.domain == "apple_music"
+            for instance_id in search_providers
+        ):
+            # A05: old expanded searches may contain only the first Apple page.
+            cache_key += "-apple-pages-v1"
         if cache := await self.mass.cache.get(
             key=cache_key,
             provider=self.domain,
@@ -2557,6 +2564,8 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
         # use the per-provider cache so repeated and overlapping searches
         # do not hit the provider again
         cache_key = f"{search_query}-{'-'.join(sorted([mt.value for mt in media_types]))}-{limit}"
+        if limit > 25 and prov.domain == "apple_music":
+            cache_key += "-apple-pages-v1"
         if (
             cache := await self.mass.cache.get(
                 key=cache_key,

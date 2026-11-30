@@ -35,9 +35,7 @@ def _item(kind: str, item_id: str) -> dict[str, Any]:
 
 def _next(kind: str, offset: int) -> str:
     """Return the documented same-search, single-type relative continuation."""
-    return f"/v1/{ENDPOINT}?" + urlencode(
-        {"offset": offset, "term": TERM, "types": kind}
-    )
+    return f"/v1/{ENDPOINT}?" + urlencode({"offset": offset, "term": TERM, "types": kind})
 
 
 def _group(kind: str, ids: list[str], offset: int | None = None) -> dict[str, Any]:
@@ -114,9 +112,7 @@ async def test_catalogue_search_no_extra_request_when_full(
     }
     result = await manager.search(TERM, [MediaType.ARTIST], 2)
     assert [item.item_id for item in result.artists] == ["158038", "2"]
-    manager.api.get_data.assert_awaited_once_with(
-        ENDPOINT, term=TERM, types="artists", limit=2
-    )
+    manager.api.get_data.assert_awaited_once_with(ENDPOINT, term=TERM, types="artists", limit=2)
 
 
 @pytest.mark.parametrize(
@@ -178,8 +174,7 @@ async def test_catalogue_search_bounds_repeated_duplicate_pages(
 ) -> None:
     """An endless series of advancing but duplicate pages cannot run indefinitely."""
     manager.api.get_data.side_effect = [
-        {"results": {"albums": _group("albums", ["1"], offset)}}
-        for offset in range(25, 250, 25)
+        {"results": {"albums": _group("albums", ["1"], offset)}} for offset in range(25, 250, 25)
     ]
     with pytest.raises(ResourceTemporarilyUnavailable, match="page budget exhausted"):
         await manager.search(TERM, [MediaType.ALBUM], 50)
@@ -192,3 +187,21 @@ async def test_catalogue_search_zero_limit_skips_api(manager: AppleMusicMediaMan
     result = await manager.search(TERM, [MediaType.ALBUM], 0)
     assert result.albums == []
     manager.api.get_data.assert_not_awaited()
+
+
+async def test_catalogue_search_returns_existing_bridge_limit(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """The existing HA request for 50 albums consumes exactly two full pages."""
+    first = [str(index) for index in range(1000, 1025)]
+    second = [str(index) for index in range(1025, 1050)]
+    manager.api.get_data.side_effect = [
+        {"results": {"albums": _group("albums", first, 25)}},
+        {"results": {"albums": _group("albums", second, 50)}},
+    ]
+    result = await manager.search(TERM, [MediaType.ALBUM], 50)
+    assert [item.item_id for item in result.albums] == first + second
+    assert manager.api.get_data.await_args_list == [
+        call(ENDPOINT, term=TERM, types="albums", limit=25),
+        call(ENDPOINT, term=TERM, types="albums", limit=25, offset=25),
+    ]

@@ -25,9 +25,7 @@ MODULE_BLOBS = {
     "music_assistant/controllers/music/media/tracks.py": (
         "53746f3f783f2bc7bce2f635dca7293046eb9aed"
     ),
-    "music_assistant/providers/apple_music/media.py": (
-        "ad7405169e3c342488feddaef47488526cf32013"
-    ),
+    "music_assistant/providers/apple_music/media.py": ("ad7405169e3c342488feddaef47488526cf32013"),
     "music_assistant/providers/apple_music/provider.py": (
         "e8ab0338b407306e83f948f3c66db7d0c9f696bd"
     ),

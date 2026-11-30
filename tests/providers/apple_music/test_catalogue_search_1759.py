@@ -1,0 +1,194 @@
+"""Exercise native Apple catalogue pagination without any authenticated service."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, Mock, call
+from urllib.parse import urlencode
+
+import pytest
+from music_assistant_models.enums import MediaType
+from music_assistant_models.errors import ResourceTemporarilyUnavailable
+
+from music_assistant.providers.apple_music.media import AppleMusicMediaManager
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Coroutine
+
+ENDPOINT = "catalog/au/search"
+TERM = "Pink Floyd & Fleetwood Mac"
+
+
+def _item(kind: str, item_id: str) -> dict[str, Any]:
+    """Build a synthetic catalogue identity with minimal parseable metadata."""
+    return {
+        "id": item_id,
+        "type": kind,
+        "attributes": {
+            "name": f"Fixture {item_id}",
+            "artistName": "Fixture Artist",
+            "playParams": {"id": item_id},
+        },
+    }
+
+
+def _next(kind: str, offset: int) -> str:
+    """Return the documented same-search, single-type relative continuation."""
+    return f"/v1/{ENDPOINT}?" + urlencode(
+        {"offset": offset, "term": TERM, "types": kind}
+    )
+
+
+def _group(kind: str, ids: list[str], offset: int | None = None) -> dict[str, Any]:
+    """Build a paginated result group."""
+    group: dict[str, Any] = {"data": [_item(kind, item_id) for item_id in ids]}
+    if offset is not None:
+        group["next"] = _next(kind, offset)
+    return group
+
+
+@pytest.fixture
+async def manager() -> AsyncGenerator[AppleMusicMediaManager]:
+    """Run the real media manager and parsers with mocked API and cache."""
+    provider = Mock()
+    provider.domain = "apple_music"
+    provider.instance_id = "apple_music--a05-fixture"
+    provider._storefront = "au"
+    provider.api_client.get_data = AsyncMock()
+    provider.mass.cache.get_with_freshness = AsyncMock(return_value=(None, False, False))
+    provider.mass.cache.set = AsyncMock()
+    tasks: list[asyncio.Task[Any]] = []
+
+    def _create_task(target: Coroutine[Any, Any, Any], **_kwargs: Any) -> asyncio.Task[Any]:
+        task = asyncio.create_task(target)
+        tasks.append(task)
+        return task
+
+    provider.mass.create_task = Mock(side_effect=_create_task)
+    yield AppleMusicMediaManager(provider)
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_catalogue_search_per_type_continuation_and_order(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """Follow only each type's own next link, retain order and unique identities."""
+    artist_ids = ["158038"]
+    album_ids = [str(1000 + index) for index in range(25)]
+    song_ids = [str(2000 + index) for index in range(25)]
+    next_albums = ["1665303755", "1065975633", "1065973975"]
+    next_songs = ["3000", "3001", "3002", "3003", "3004", "3005"]
+    manager.api.get_data.side_effect = [
+        {
+            "results": {
+                "artists": _group("artists", artist_ids),
+                "albums": _group("albums", album_ids, 25),
+                "songs": _group("songs", song_ids, 25),
+                "playlists": _group("playlists", ["pl.fixture"]),
+            }
+        },
+        {"results": {"albums": _group("albums", [album_ids[-1], *next_albums])}},
+        {"results": {"songs": _group("songs", next_songs, 50)}},
+    ]
+    result = await manager.search(
+        TERM, [MediaType.ARTIST, MediaType.ALBUM, MediaType.TRACK, MediaType.PLAYLIST], 30
+    )
+    assert [item.item_id for item in result.artists] == artist_ids
+    assert [item.item_id for item in result.albums] == [*album_ids, *next_albums]
+    assert [item.item_id for item in result.tracks] == [*song_ids, *next_songs[:5]]
+    assert [item.item_id for item in result.playlists] == ["pl.fixture"]
+    assert manager.api.get_data.await_args_list == [
+        call(ENDPOINT, term=TERM, types="artists,albums,songs,playlists", limit=25),
+        call(ENDPOINT, term=TERM, types="albums", limit=25, offset=25),
+        call(ENDPOINT, term=TERM, types="songs", limit=25, offset=25),
+    ]
+
+
+async def test_catalogue_search_no_extra_request_when_full(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """A filled small request never follows its next link."""
+    manager.api.get_data.return_value = {
+        "results": {"artists": _group("artists", ["158038", "2"], 2)}
+    }
+    result = await manager.search(TERM, [MediaType.ARTIST], 2)
+    assert [item.item_id for item in result.artists] == ["158038", "2"]
+    manager.api.get_data.assert_awaited_once_with(
+        ENDPOINT, term=TERM, types="artists", limit=2
+    )
+
+
+@pytest.mark.parametrize(
+    "next_path",
+    [
+        "https://example.invalid/v1/catalog/au/search?offset=25",
+        "//example.invalid/v1/catalog/au/search?offset=25",
+        "/v1/catalog/us/search?offset=25",
+        "/v1/me/library/search?offset=25",
+        "/v1/catalog/au/search?offset=0&term=Pink+Floyd+%26+Fleetwood+Mac&types=albums",
+        "/v1/catalog/au/search?offset=25&term=another&types=albums",
+        "/v1/catalog/au/search?offset=25&term=Pink+Floyd+%26+Fleetwood+Mac&types=songs",
+        "/v1/catalog/au/search?offset=25&offset=26&term=Pink+Floyd+%26+Fleetwood+Mac&types=albums",
+    ],
+)
+async def test_catalogue_search_rejects_invalid_continuation(
+    manager: AppleMusicMediaManager, next_path: str
+) -> None:
+    """Malformed or cross-scope continuation must not be fetched or cached."""
+    manager.api.get_data.return_value = {
+        "results": {"albums": {"data": [_item("albums", "1")], "next": next_path}}
+    }
+    with pytest.raises(ResourceTemporarilyUnavailable, match="Invalid Apple catalogue"):
+        await manager.search(TERM, [MediaType.ALBUM], 50)
+    manager.api.get_data.assert_awaited_once()
+    manager.mass.cache.set.assert_not_awaited()
+
+
+@pytest.mark.parametrize("continuation", [{}, {"results": {}}, {"results": {"albums": {}}}])
+async def test_catalogue_search_missing_promised_page_is_not_cached(
+    manager: AppleMusicMediaManager, continuation: dict[str, Any]
+) -> None:
+    """A broken continuation is retryable rather than a successful truncated list."""
+    manager.api.get_data.side_effect = [
+        {"results": {"albums": _group("albums", ["1"], 25)}},
+        continuation,
+    ]
+    with pytest.raises(ResourceTemporarilyUnavailable):
+        await manager.search(TERM, [MediaType.ALBUM], 50)
+    assert manager.api.get_data.await_count == 2
+    manager.mass.cache.set.assert_not_awaited()
+
+
+async def test_catalogue_search_provider_failure_is_not_cached(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """An API failure on a later page cannot poison a successful cache entry."""
+    manager.api.get_data.side_effect = [
+        {"results": {"albums": _group("albums", ["1"], 25)}},
+        ResourceTemporarilyUnavailable("fixture transport failure"),
+    ]
+    with pytest.raises(ResourceTemporarilyUnavailable, match="fixture transport failure"):
+        await manager.search(TERM, [MediaType.ALBUM], 50)
+    manager.mass.cache.set.assert_not_awaited()
+
+
+async def test_catalogue_search_bounds_repeated_duplicate_pages(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """An endless series of advancing but duplicate pages cannot run indefinitely."""
+    manager.api.get_data.side_effect = [
+        {"results": {"albums": _group("albums", ["1"], offset)}}
+        for offset in range(25, 250, 25)
+    ]
+    with pytest.raises(ResourceTemporarilyUnavailable, match="page budget exhausted"):
+        await manager.search(TERM, [MediaType.ALBUM], 50)
+    assert manager.api.get_data.await_count == 9
+    manager.mass.cache.set.assert_not_awaited()
+
+
+async def test_catalogue_search_zero_limit_skips_api(manager: AppleMusicMediaManager) -> None:
+    """An empty requested result needs no remote call."""
+    result = await manager.search(TERM, [MediaType.ALBUM], 0)
+    assert result.albums == []
+    manager.api.get_data.assert_not_awaited()

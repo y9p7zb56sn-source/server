@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+import re
+from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import parse_qs, urlsplit
 
 from music_assistant_models.enums import MediaType
-from music_assistant_models.errors import MediaNotFoundError, MusicAssistantError
+from music_assistant_models.errors import (
+    MediaNotFoundError,
+    MusicAssistantError,
+    ResourceTemporarilyUnavailable,
+)
 from music_assistant_models.media_items import (
     Album,
     Artist,
@@ -43,18 +49,16 @@ class AppleMusicMediaManager:
         self.api = provider.api_client
         self.logger = provider.logger
 
-    @use_cache(cache_checksum=PARSED_ITEM_CACHE_CHECKSUM)
+    @use_cache(cache_checksum="apple_catalogue_search_v2")
     async def search(
         self,
         search_query: str,
         media_types: list[MediaType] | None,
         limit: int = 5,
     ) -> SearchResults:
-        """Perform search on the Apple Music catalog."""
-        endpoint = f"catalog/{self.provider._storefront}/search"
-        limit = min(limit, 25)
+        """Return up to the requested number of genuine catalogue items per type."""
         searchresult = SearchResults()
-        if not media_types:
+        if not media_types or limit <= 0:
             return searchresult
         searchtypes = []
         if MediaType.ARTIST in media_types:
@@ -67,44 +71,121 @@ class AppleMusicMediaManager:
             searchtypes.append("playlists")
         if not searchtypes:
             return searchresult
-        searchtype = ",".join(searchtypes)
+        endpoint = f"catalog/{self.provider._storefront}/search"
         search_query = search_query.replace("'", "")
+        page_size = min(limit, 25)
         response = await self.api.get_data(
-            endpoint, term=search_query, types=searchtype, limit=limit
+            endpoint, term=search_query, types=",".join(searchtypes), limit=page_size
         )
-        if "artists" in response["results"]:
-            searchresult.artists = [
-                *searchresult.artists,
-                *(
-                    parse_artist(self.provider, item)
-                    for item in response["results"]["artists"]["data"]
-                ),
-            ]
-        if "albums" in response["results"]:
-            searchresult.albums = [
-                *searchresult.albums,
-                *(
-                    cast("Album", parse_album(self.provider, item))
-                    for item in response["results"]["albums"]["data"]
-                ),
-            ]
-        if "songs" in response["results"]:
-            searchresult.tracks = [
-                *searchresult.tracks,
-                *(
-                    parse_track(self.provider, item)
-                    for item in response["results"]["songs"]["data"]
-                ),
-            ]
-        if "playlists" in response["results"]:
-            searchresult.playlists = [
-                *searchresult.playlists,
-                *(
-                    parse_playlist(self.provider, item)
-                    for item in response["results"]["playlists"]["data"]
-                ),
-            ]
+        groups = self._search_groups(response)
+        for searchtype in searchtypes:
+            if searchtype not in groups:
+                continue
+            items = await self._collect_search_type(
+                endpoint, search_query, searchtype, groups[searchtype], limit, page_size
+            )
+            if searchtype == "artists":
+                searchresult.artists = [parse_artist(self.provider, item) for item in items]
+            elif searchtype == "albums":
+                searchresult.albums = [
+                    cast("Album", parse_album(self.provider, item)) for item in items
+                ]
+            elif searchtype == "songs":
+                searchresult.tracks = [parse_track(self.provider, item) for item in items]
+            elif searchtype == "playlists":
+                searchresult.playlists = [parse_playlist(self.provider, item) for item in items]
         return searchresult
+
+    @staticmethod
+    def _search_groups(response: dict[str, Any]) -> dict[str, Any]:
+        """Do not cache missing/malformed response envelopes as empty search results."""
+        groups = response.get("results")
+        if not isinstance(groups, dict):
+            raise ResourceTemporarilyUnavailable("Invalid Apple catalogue search response")
+        return groups
+
+    async def _collect_search_type(
+        self,
+        endpoint: str,
+        term: str,
+        searchtype: str,
+        group: Any,
+        limit: int,
+        page_size: int,
+    ) -> list[dict[str, Any]]:
+        """Follow only an advancing Apple-issued continuation for the selected type."""
+        items: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        offset = 0
+        # Bound extra requests even if Apple keeps returning duplicates or empty pages.
+        for _ in range(9):
+            if not isinstance(group, dict) or not isinstance(group.get("data"), list):
+                raise ResourceTemporarilyUnavailable("Invalid Apple catalogue search page")
+            for item in group["data"]:
+                if not isinstance(item, dict) or item.get("type") != searchtype:
+                    raise ResourceTemporarilyUnavailable("Invalid Apple catalogue search item")
+                item_id = item.get("id")
+                if not isinstance(item_id, str) or not item_id:
+                    raise ResourceTemporarilyUnavailable("Missing Apple catalogue search identity")
+                if item_id not in seen:
+                    seen.add(item_id)
+                    items.append(item)
+                    if len(items) == limit:
+                        return items
+            next_path = group.get("next")
+            if next_path is None:
+                return items
+            offset = self._search_next_offset(next_path, endpoint, term, searchtype, offset)
+            if _ == 8:
+                break
+            response = await self.api.get_data(
+                endpoint, term=term, types=searchtype, limit=page_size, offset=offset
+            )
+            groups = self._search_groups(response)
+            # A promised continuation must not silently turn into a missing group.
+            if searchtype not in groups:
+                raise ResourceTemporarilyUnavailable("Missing Apple catalogue continuation")
+            group = groups[searchtype]
+        raise ResourceTemporarilyUnavailable("Apple catalogue search page budget exhausted")
+
+    @staticmethod
+    def _search_next_offset(
+        next_path: object, endpoint: str, term: str, searchtype: str, previous_offset: int
+    ) -> int:
+        """Validate the same storefront, search term, type and forward-only offset."""
+        error = "Invalid Apple catalogue search continuation"
+        if not isinstance(next_path, str):
+            raise ResourceTemporarilyUnavailable(error)
+        try:
+            url = urlsplit(next_path)
+            params = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+        except ValueError as err:
+            raise ResourceTemporarilyUnavailable(error) from err
+        if (
+            url.scheme
+            or url.netloc
+            or url.fragment
+            or url.path != f"/v1/{endpoint}"
+            or set(params) - {"term", "types", "offset", "limit"}
+            or params.get("term") != [term]
+            or params.get("types") != [searchtype]
+        ):
+            raise ResourceTemporarilyUnavailable(error)
+        offsets = params.get("offset", [])
+        if len(offsets) != 1 or re.fullmatch(r"[0-9]{1,12}", offsets[0]) is None:
+            raise ResourceTemporarilyUnavailable(error)
+        offset = int(offsets[0])
+        if offset <= previous_offset:
+            raise ResourceTemporarilyUnavailable(error)
+        if "limit" in params:
+            limits = params["limit"]
+            if (
+                len(limits) != 1
+                or re.fullmatch(r"[0-9]{1,2}", limits[0]) is None
+                or not 1 <= int(limits[0]) <= 25
+            ):
+                raise ResourceTemporarilyUnavailable(error)
+        return offset
 
     @use_cache(cache_checksum=PARSED_ITEM_CACHE_CHECKSUM)
     async def get_artist(self, prov_artist_id: str) -> Artist:

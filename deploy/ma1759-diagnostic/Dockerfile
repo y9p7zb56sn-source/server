@@ -17,5 +17,5 @@ COPY verify_image.py /opt/ma1759-diagnostic/verify_image.py
 RUN /app/venv/bin/python -I -B /opt/ma1759-diagnostic/verify_image.py
 
 LABEL org.opencontainers.image.title="MA1759 A05 catalogue overlay" \
-      org.opencontainers.image.revision="84b777f4f8d648c71e869cf5a7e92c01c39f5fca" \
+      org.opencontainers.image.revision="52972f5b13da186a95561d43c854d36bca84db0c" \
       org.opencontainers.image.description="Source-only six-module A05 candidate; no NAS installation or Production authority"

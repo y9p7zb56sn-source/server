@@ -12,7 +12,6 @@ from music_assistant_models.enums import MediaType
 from music_assistant_models.errors import InvalidProviderID, ResourceTemporarilyUnavailable
 
 from music_assistant.controllers.music import MusicController
-
 from music_assistant.providers.apple_music.api_client import AppleMusicAPIClient
 from music_assistant.providers.apple_music.media import AppleMusicMediaManager
 

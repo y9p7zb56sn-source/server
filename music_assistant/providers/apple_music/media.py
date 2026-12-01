@@ -203,15 +203,20 @@ class AppleMusicMediaManager:
         except ValueError as err:
             raise ResourceTemporarilyUnavailable(error) from err
         if (
-            url.scheme or url.netloc or url.fragment or url.path != f"/v1/{endpoint}"
+            url.scheme
+            or url.netloc
+            or url.fragment
+            or url.path != f"/v1/{endpoint}"
             or set(params) - {"offset", "limit"}
         ):
             raise ResourceTemporarilyUnavailable(error)
         offsets = params.get("offset", [])
         limits = params.get("limit", ["25"])
         if (
-            len(offsets) != 1 or re.fullmatch(r"[0-9]{1,12}", offsets[0]) is None
-            or len(limits) != 1 or re.fullmatch(r"[0-9]{1,3}", limits[0]) is None
+            len(offsets) != 1
+            or re.fullmatch(r"[0-9]{1,12}", offsets[0]) is None
+            or len(limits) != 1
+            or re.fullmatch(r"[0-9]{1,3}", limits[0]) is None
             or not 1 <= int(limits[0]) <= 100
         ):
             raise ResourceTemporarilyUnavailable(error)
@@ -231,7 +236,8 @@ class AppleMusicMediaManager:
         elif surface == "recent" and station_id is None:
             endpoint = "me/recent/radio-stations"
         elif (
-            surface == "detail" and station_id is not None
+            surface == "detail"
+            and station_id is not None
             and re.fullmatch(r"ra\.[A-Za-z0-9_-][A-Za-z0-9._-]{0,195}", station_id)
             and continuation is None
         ):
@@ -255,9 +261,12 @@ class AppleMusicMediaManager:
             item_id = row.get("id")
             attrs = row.get("attributes")
             if (
-                not isinstance(item_id, str) or not item_id.startswith("ra.")
-                or not isinstance(attrs, dict) or not isinstance(attrs.get("name"), str)
-                or not attrs["name"].strip() or (station_id is not None and item_id != station_id)
+                not isinstance(item_id, str)
+                or not item_id.startswith("ra.")
+                or not isinstance(attrs, dict)
+                or not isinstance(attrs.get("name"), str)
+                or not attrs["name"].strip()
+                or (station_id is not None and item_id != station_id)
             ):
                 raise ResourceTemporarilyUnavailable("Missing Apple station identity or name")
             if item_id in seen:
@@ -267,19 +276,26 @@ class AppleMusicMediaManager:
             description = None
             if isinstance(notes, dict):
                 description = next(
-                    (notes[key] for key in ("standard", "short", "tagline")
-                     if isinstance(notes.get(key), str) and notes[key].strip()),
+                    (
+                        notes[key]
+                        for key in ("standard", "short", "tagline")
+                        if isinstance(notes.get(key), str) and notes[key].strip()
+                    ),
                     None,
                 )
             item = parse_station_as_playlist(self.provider, row).to_dict()
             # Export only presentation fields; no Apple playParams, stationHash or DRM data.
-            items.append({
-                "item": item,
-                "station_id": item_id,
-                "description": description,
-                "is_live": attrs["isLive"] if type(attrs.get("isLive")) is bool else None,
-                "catalogue_url": attrs.get("url") if isinstance(attrs.get("url"), str) else None,
-            })
+            items.append(
+                {
+                    "item": item,
+                    "station_id": item_id,
+                    "description": description,
+                    "is_live": attrs["isLive"] if type(attrs.get("isLive")) is bool else None,
+                    "catalogue_url": attrs.get("url")
+                    if isinstance(attrs.get("url"), str)
+                    else None,
+                }
+            )
         next_path = response.get("next")
         if next_path is not None:
             if surface == "detail":
@@ -301,7 +317,10 @@ class AppleMusicMediaManager:
         except ValueError as err:
             raise ResourceTemporarilyUnavailable(error) from err
         if (
-            url.scheme or url.netloc or url.fragment or url.path != f"/v1/{endpoint}"
+            url.scheme
+            or url.netloc
+            or url.fragment
+            or url.path != f"/v1/{endpoint}"
             or set(params) - (set(fixed) | {"offset", "limit"})
             or any(params.get(key, [value]) != [value] for key, value in fixed.items())
         ):
@@ -316,7 +335,8 @@ class AppleMusicMediaManager:
         if "limit" in params:
             limits = params["limit"]
             if (
-                len(limits) != 1 or re.fullmatch(r"[0-9]{1,3}", limits[0]) is None
+                len(limits) != 1
+                or re.fullmatch(r"[0-9]{1,3}", limits[0]) is None
                 or not 1 <= int(limits[0]) <= 100
             ):
                 raise ResourceTemporarilyUnavailable(error)

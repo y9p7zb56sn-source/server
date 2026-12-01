@@ -437,7 +437,9 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
         ]
 
     @api_command(
-        "music/apple_catalogue_search_page", required_scope=Scope.LIBRARY_READ, allow_impersonation=True
+        "music/apple_catalogue_search_page",
+        required_scope=Scope.LIBRARY_READ,
+        allow_impersonation=True,
     )
     async def apple_catalogue_search_page(
         self,
@@ -458,7 +460,9 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
             )
 
     @api_command(
-        "music/apple_artist_release_page", required_scope=Scope.LIBRARY_READ, allow_impersonation=True
+        "music/apple_artist_release_page",
+        required_scope=Scope.LIBRARY_READ,
+        allow_impersonation=True,
     )
     async def apple_artist_release_page(
         self,
@@ -474,9 +478,9 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
         if not provider or provider.domain != "apple_music":
             raise InvalidProviderID("Apple Music provider is unavailable")
         async with asyncio.timeout(SEARCH_PROVIDER_HARD_TIMEOUT):
-            return await cast("AppleMusicProvider", provider).media_manager.catalogue_artist_release_page(
-                artist_id, view, continuation
-            )
+            return await cast(
+                "AppleMusicProvider", provider
+            ).media_manager.catalogue_artist_release_page(artist_id, view, continuation)
 
     @api_command(
         "music/apple_station_metadata", required_scope=Scope.LIBRARY_READ, allow_impersonation=True
@@ -495,9 +499,9 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
         if not provider or provider.domain != "apple_music":
             raise InvalidProviderID("Apple Music provider is unavailable")
         async with asyncio.timeout(SEARCH_PROVIDER_HARD_TIMEOUT):
-            return await cast("AppleMusicProvider", provider).media_manager.catalogue_station_metadata(
-                surface, station_id, continuation
-            )
+            return await cast(
+                "AppleMusicProvider", provider
+            ).media_manager.catalogue_station_metadata(surface, station_id, continuation)
 
     @api_command("music/search", required_scope=Scope.LIBRARY_READ, allow_impersonation=True)
     async def search(

@@ -208,6 +208,7 @@ async def test_catalogue_search_returns_existing_bridge_limit(
         call(ENDPOINT, term=TERM, types="albums", limit=25, offset=25),
     ]
 
+
 async def test_album_tracks_follows_all_native_pages(
     manager: AppleMusicMediaManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -320,10 +321,10 @@ async def test_catalogue_command_requires_visible_apple_instance() -> None:
     assert provider.media_manager.catalogue_search_page.await_count == 1
 
 
-@pytest.mark.parametrize("view", ["full-albums", "singles", "compilation-albums", "appears-on-albums"])
-async def test_catalogue_artist_release_view(
-    manager: AppleMusicMediaManager, view: str
-) -> None:
+@pytest.mark.parametrize(
+    "view", ["full-albums", "singles", "compilation-albums", "appears-on-albums"]
+)
+async def test_catalogue_artist_release_view(manager: AppleMusicMediaManager, view: str) -> None:
     """Use the exact authored view and continue without title-based classification."""
     endpoint = f"catalog/au/artists/158038/view/{view}"
     continuation = f"/v1/{endpoint}?offset=25&limit=25"
@@ -360,8 +361,11 @@ async def test_station_metadata_uses_documented_live_filter(
 ) -> None:
     """Station metadata does not expose Apple playback credentials or fabricate details."""
     station = {
-        "type": "stations", "id": "ra.123", "attributes": {
-            "name": "Fixture Live", "isLive": True,
+        "type": "stations",
+        "id": "ra.123",
+        "attributes": {
+            "name": "Fixture Live",
+            "isLive": True,
             "editorialNotes": {"short": "Authored note"},
             "playParams": {"stationHash": "not-exported"},
             "url": "https://music.apple.com/au/station/fixture/ra.123",
@@ -385,7 +389,8 @@ async def test_recent_stations_follow_apple_default_page_size(
     station = {"type": "stations", "id": "ra.123", "attributes": {"name": "Fixture"}}
     continuation = "/v1/me/recent/radio-stations?offset=10"
     manager.api.get_data.side_effect = [
-        {"data": [station], "next": continuation}, {"data": []},
+        {"data": [station], "next": continuation},
+        {"data": []},
     ]
     first = await manager.catalogue_station_metadata("recent")
     assert first["items"][0]["description"] is None
@@ -394,5 +399,6 @@ async def test_recent_stations_follow_apple_default_page_size(
     second = await manager.catalogue_station_metadata("recent", continuation=continuation)
     assert second["more"] is False
     assert manager.api.get_data.await_args_list == [
-        call("me/recent/radio-stations"), call("me/recent/radio-stations", offset=10),
+        call("me/recent/radio-stations"),
+        call("me/recent/radio-stations", offset=10),
     ]

@@ -11,13 +11,13 @@ repository pinned an earlier provider source. It does **not** build this
 diagnostic. The A05 package is the cumulative six-module runtime
 delta from verified native fork baseline
 `e48f9ba8f2dd2a5db17ffc112cdb563795fcdcba` to source reference
-`52972f5b13da186a95561d43c854d36bca84db0c`:
+`b157dd8bc1f81f2432c0323f88145f9d08710ab2`:
 
 | Source module | Git blob (SHA-1) |
 | --- | --- |
-| `music_assistant/controllers/music/controller.py` | `23270b61f231a5f1a3ef7d091ae11fb74e79e9c5` |
+| `music_assistant/controllers/music/controller.py` | `d76d48ebe8364b3ba31c3d1cec0f6a7ffb8555d0` |
 | `music_assistant/controllers/music/media/tracks.py` | `53746f3f783f2bc7bce2f635dca7293046eb9aed` |
-| `music_assistant/providers/apple_music/media.py` | `46bd4eed30c07ac3eabfa800e4aac5872cea803f` |
+| `music_assistant/providers/apple_music/media.py` | `80e39e6e52d5a1edb4927adad570ee6fa1ef9d99` |
 | `music_assistant/providers/apple_music/provider.py` | `e8ab0338b407306e83f948f3c66db7d0c9f696bd` |
 | `music_assistant/providers/apple_music/recommendations.py` | `4f27b7f0b282376bc08e8c06d0d96b8e25c9e28d` |
 | `music_assistant/providers/apple_music/readonly_diagnostic_1759.py` | `4623d6876f2d0fc9cd875c174616e5d6c23d6e71` |
@@ -31,9 +31,9 @@ a new staging directory; it writes only the six modules, a fixed Dockerfile,
 a build-time verifier and a SHA-256 manifest. It refuses existing targets,
 changed blobs, symlinks and non-regular source files. It also pins the
 staged `Dockerfile` to reviewed Git blob
-`dad4a57b3795d50b344c663cc269a11f66626c56` and
+`2efec47c3ca11e4e71333c08112cbc4d015e557c` and
 `verify_image.py` to reviewed Git blob
-`a11592971c05c96e0c1997a50ebcf0c39ff6f17e`, independent of
+`151a75f831c1ac5239c70e2c073f09fbf212c5f8`, independent of
 the candidate checkout's current file bytes. Both are rechecked during staging;
 tampering with either blocks creation of the destination. It has no Docker,
 network, credential or live runtime call.

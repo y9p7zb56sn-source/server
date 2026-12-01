@@ -478,6 +478,27 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
                 artist_id, view, continuation
             )
 
+    @api_command(
+        "music/apple_station_metadata", required_scope=Scope.LIBRARY_READ, allow_impersonation=True
+    )
+    async def apple_station_metadata(
+        self,
+        provider_instance: str,
+        surface: str,
+        station_id: str | None = None,
+        continuation: str | None = None,
+    ) -> dict[str, Any]:
+        """Read catalogue station metadata without offering transport actions."""
+        if provider_instance not in self.get_active_provider_instances():
+            raise InvalidProviderID("Apple Music provider is unavailable")
+        provider = self.mass.get_provider(provider_instance, provider_type=MusicProvider)
+        if not provider or provider.domain != "apple_music":
+            raise InvalidProviderID("Apple Music provider is unavailable")
+        async with asyncio.timeout(SEARCH_PROVIDER_HARD_TIMEOUT):
+            return await cast("AppleMusicProvider", provider).media_manager.catalogue_station_metadata(
+                surface, station_id, continuation
+            )
+
     @api_command("music/search", required_scope=Scope.LIBRARY_READ, allow_impersonation=True)
     async def search(
         self,

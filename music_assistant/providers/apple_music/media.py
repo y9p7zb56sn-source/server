@@ -30,6 +30,7 @@ from .parsers import (
     parse_album,
     parse_artist,
     parse_playlist,
+    parse_station_as_playlist,
     parse_track,
 )
 
@@ -218,6 +219,109 @@ class AppleMusicMediaManager:
         if offset <= previous_offset:
             raise ResourceTemporarilyUnavailable(error)
         return offset, int(limits[0])
+
+    async def catalogue_station_metadata(
+        self, surface: str, station_id: str | None = None, continuation: str | None = None
+    ) -> dict[str, Any]:
+        """Expose documented station metadata, not playback or stream credentials."""
+        fixed: dict[str, str] = {}
+        if surface == "live" and station_id is None:
+            endpoint = f"catalog/{self.provider._storefront}/stations"
+            fixed = {"filter[featured]": "apple-music-live-radio"}
+        elif surface == "recent" and station_id is None:
+            endpoint = "me/recent/radio-stations"
+        elif (
+            surface == "detail" and station_id is not None
+            and re.fullmatch(r"ra\.[A-Za-z0-9_-][A-Za-z0-9._-]{0,195}", station_id)
+            and continuation is None
+        ):
+            endpoint = f"catalog/{self.provider._storefront}/stations/{station_id}"
+        else:
+            raise ResourceTemporarilyUnavailable("Invalid Apple station metadata request")
+        kwargs: dict[str, Any] = dict(fixed)
+        offset = 0
+        if continuation is not None:
+            paging = self._station_cursor(continuation, endpoint, fixed, 0)
+            offset = paging["offset"]
+            kwargs.update(paging)
+        response = await self.api.get_data(endpoint, **kwargs)
+        if not isinstance(response.get("data"), list):
+            raise ResourceTemporarilyUnavailable("Incomplete Apple station metadata")
+        items = []
+        seen: set[str] = set()
+        for row in response["data"]:
+            if not isinstance(row, dict) or row.get("type") != "stations":
+                raise ResourceTemporarilyUnavailable("Invalid Apple station metadata")
+            item_id = row.get("id")
+            attrs = row.get("attributes")
+            if (
+                not isinstance(item_id, str) or not item_id.startswith("ra.")
+                or not isinstance(attrs, dict) or not isinstance(attrs.get("name"), str)
+                or not attrs["name"].strip() or (station_id is not None and item_id != station_id)
+            ):
+                raise ResourceTemporarilyUnavailable("Missing Apple station identity or name")
+            if item_id in seen:
+                continue
+            seen.add(item_id)
+            notes = attrs.get("editorialNotes")
+            description = None
+            if isinstance(notes, dict):
+                description = next(
+                    (notes[key] for key in ("standard", "short", "tagline")
+                     if isinstance(notes.get(key), str) and notes[key].strip()),
+                    None,
+                )
+            item = parse_station_as_playlist(self.provider, row).to_dict()
+            # Export only presentation fields; no Apple playParams, stationHash or DRM data.
+            items.append({
+                "item": item,
+                "station_id": item_id,
+                "description": description,
+                "is_live": attrs["isLive"] if type(attrs.get("isLive")) is bool else None,
+                "catalogue_url": attrs.get("url") if isinstance(attrs.get("url"), str) else None,
+            })
+        next_path = response.get("next")
+        if next_path is not None:
+            if surface == "detail":
+                raise ResourceTemporarilyUnavailable("Unexpected Apple station detail continuation")
+            self._station_cursor(next_path, endpoint, fixed, offset)
+        return {"items": items, "continuation": next_path, "more": next_path is not None}
+
+    @staticmethod
+    def _station_cursor(
+        continuation: object, endpoint: str, fixed: dict[str, str], previous_offset: int
+    ) -> dict[str, int]:
+        """Validate Apple station paging without accepting arbitrary query parameters."""
+        error = "Invalid Apple station continuation"
+        if not isinstance(continuation, str) or len(continuation) > 2048:
+            raise ResourceTemporarilyUnavailable(error)
+        try:
+            url = urlsplit(continuation)
+            params = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+        except ValueError as err:
+            raise ResourceTemporarilyUnavailable(error) from err
+        if (
+            url.scheme or url.netloc or url.fragment or url.path != f"/v1/{endpoint}"
+            or set(params) - (set(fixed) | {"offset", "limit"})
+            or any(params.get(key, [value]) != [value] for key, value in fixed.items())
+        ):
+            raise ResourceTemporarilyUnavailable(error)
+        offsets = params.get("offset", [])
+        if len(offsets) != 1 or re.fullmatch(r"[0-9]{1,12}", offsets[0]) is None:
+            raise ResourceTemporarilyUnavailable(error)
+        offset = int(offsets[0])
+        if offset <= previous_offset:
+            raise ResourceTemporarilyUnavailable(error)
+        result = {"offset": offset}
+        if "limit" in params:
+            limits = params["limit"]
+            if (
+                len(limits) != 1 or re.fullmatch(r"[0-9]{1,3}", limits[0]) is None
+                or not 1 <= int(limits[0]) <= 100
+            ):
+                raise ResourceTemporarilyUnavailable(error)
+            result["limit"] = int(limits[0])
+        return result
 
     @staticmethod
     def _search_groups(response: dict[str, Any]) -> dict[str, Any]:

@@ -354,3 +354,46 @@ async def test_artist_release_view_rejects_cross_artist_or_view(
                 artist_id, view, "/v1/catalog/au/artists/158038/view/full-albums?offset=25"
             )
     manager.api.get_data.assert_not_awaited()
+
+
+async def test_station_metadata_uses_documented_live_filter(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """Station metadata does not expose Apple playback credentials or fabricate details."""
+    station = {
+        "type": "stations", "id": "ra.123", "attributes": {
+            "name": "Fixture Live", "isLive": True,
+            "editorialNotes": {"short": "Authored note"},
+            "playParams": {"stationHash": "not-exported"},
+            "url": "https://music.apple.com/au/station/fixture/ra.123",
+        },
+    }
+    manager.api.get_data.return_value = {"data": [station]}
+    page = await manager.catalogue_station_metadata("live")
+    assert page["items"][0]["station_id"] == "ra.123"
+    assert page["items"][0]["is_live"] is True
+    assert page["items"][0]["description"] == "Authored note"
+    assert "not-exported" not in str(page)
+    manager.api.get_data.assert_awaited_once_with(
+        "catalog/au/stations", **{"filter[featured]": "apple-music-live-radio"}
+    )
+
+
+async def test_recent_stations_follow_apple_default_page_size(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """A native recent continuation retains Apple's default rather than inventing a limit."""
+    station = {"type": "stations", "id": "ra.123", "attributes": {"name": "Fixture"}}
+    continuation = "/v1/me/recent/radio-stations?offset=10"
+    manager.api.get_data.side_effect = [
+        {"data": [station], "next": continuation}, {"data": []},
+    ]
+    first = await manager.catalogue_station_metadata("recent")
+    assert first["items"][0]["description"] is None
+    assert first["items"][0]["is_live"] is None
+    assert first["continuation"] == continuation
+    second = await manager.catalogue_station_metadata("recent", continuation=continuation)
+    assert second["more"] is False
+    assert manager.api.get_data.await_args_list == [
+        call("me/recent/radio-stations"), call("me/recent/radio-stations", offset=10),
+    ]

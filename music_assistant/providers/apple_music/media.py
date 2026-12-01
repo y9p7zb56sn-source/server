@@ -247,7 +247,7 @@ class AppleMusicMediaManager:
         kwargs: dict[str, Any] = dict(fixed)
         offset = 0
         if continuation is not None:
-            paging = self._station_cursor(continuation, endpoint, fixed, 0)
+            paging = self._relationship_cursor(continuation, endpoint, fixed, 0)
             offset = paging["offset"]
             kwargs.update(paging)
         response = await self.api.get_data(endpoint, **kwargs)
@@ -300,15 +300,19 @@ class AppleMusicMediaManager:
         if next_path is not None:
             if surface == "detail":
                 raise ResourceTemporarilyUnavailable("Unexpected Apple station detail continuation")
-            self._station_cursor(next_path, endpoint, fixed, offset)
+            self._relationship_cursor(next_path, endpoint, fixed, offset)
         return {"items": items, "continuation": next_path, "more": next_path is not None}
 
     @staticmethod
-    def _station_cursor(
-        continuation: object, endpoint: str, fixed: dict[str, str], previous_offset: int
+    def _relationship_cursor(
+        continuation: object,
+        endpoint: str,
+        fixed: dict[str, str],
+        previous_offset: int,
+        *,
+        error: str = "Invalid Apple station continuation",
     ) -> dict[str, int]:
-        """Validate Apple station paging without accepting arbitrary query parameters."""
-        error = "Invalid Apple station continuation"
+        """Validate Apple relationship paging against fixed endpoint and query parameters."""
         if not isinstance(continuation, str) or len(continuation) > 2048:
             raise ResourceTemporarilyUnavailable(error)
         try:
@@ -537,17 +541,18 @@ class AppleMusicMediaManager:
         )
 
     @use_cache(
-        cache_checksum=f"{PARSED_ITEM_CACHE_CHECKSUM}:complete-album-tracks",
+        cache_checksum=f"{PARSED_ITEM_CACHE_CHECKSUM}:complete-album-tracks-v2",
         allow_expired_cache=True,
     )
     async def get_album_tracks(self, prov_album_id: str) -> list[Track]:
         """Get every available album track in provider order."""
         if is_library_id(prov_album_id):
             endpoint = f"me/library/albums/{prov_album_id}/tracks"
-            rows = await self.api.get_all_items(endpoint, include="catalog,artists")
+            include = "catalog,artists"
         else:
             endpoint = f"catalog/{self.provider._storefront}/albums/{prov_album_id}/tracks"
-            rows = await self.api.get_all_items(endpoint, include="artists")
+            include = "artists"
+        rows = await self._album_track_rows(endpoint, include)
         album = await self.get_album(prov_album_id)
         track_ids = [track_obj["id"] for track_obj in rows if "id" in track_obj]
         rating_response = await self.api.get_ratings(track_ids, MediaType.TRACK)
@@ -559,6 +564,38 @@ class AppleMusicMediaManager:
             track.album = album
             tracks.append(track)
         return tracks
+
+    async def _album_track_rows(self, endpoint: str, include: str) -> list[dict[str, Any]]:
+        """Follow Apple's actual album relationship continuation, not a guessed stride."""
+        rows: list[dict[str, Any]] = []
+        offset = 0
+        limit = 100
+        while True:
+            response = await self.api.get_data(
+                endpoint, include=include, limit=limit, offset=offset
+            )
+            page = response.get("data")
+            if not isinstance(page, list) or (offset and not page):
+                raise ResourceTemporarilyUnavailable("Incomplete Apple album track page")
+            if any(
+                not isinstance(row, dict)
+                or not isinstance(row.get("id"), str)
+                or not row["id"]
+                for row in page
+            ):
+                raise ResourceTemporarilyUnavailable("Invalid Apple album track identity")
+            rows.extend(page)
+            continuation = response.get("next")
+            if continuation is None:
+                return rows
+            if not page:
+                raise ResourceTemporarilyUnavailable("Empty Apple album continuation page")
+            paging = self._relationship_cursor(
+                continuation, endpoint, {"include": include}, offset,
+                error="Invalid Apple album track continuation",
+            )
+            offset = paging["offset"]
+            limit = paging.get("limit", limit)
 
     async def get_playlist_tracks(self, prov_playlist_id: str, page: int = 0) -> list[Track]:
         """Get all playlist tracks for given playlist id."""

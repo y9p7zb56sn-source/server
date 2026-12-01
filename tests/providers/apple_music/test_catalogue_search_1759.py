@@ -212,17 +212,17 @@ async def test_catalogue_search_returns_existing_bridge_limit(
 async def test_album_tracks_follows_all_native_pages(
     manager: AppleMusicMediaManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Album tracks use the existing paged client rather than its first response."""
+    """Album tracks follow the actual next offset even on short pages."""
     album_id = "1665303755"
     endpoint = f"catalog/au/albums/{album_id}/tracks"
-    first = [str(index) for index in range(1000, 1100)]
-    second = ["1100", "1101"]
+    first = [str(index) for index in range(1000, 1050)]
+    second = [str(index) for index in range(1050, 1102)]
     client = AppleMusicAPIClient(manager.provider)
     get_data = AsyncMock(
         side_effect=[
             {
                 "data": [_item("songs", item_id) for item_id in first],
-                "next": f"/v1/{endpoint}?offset=100",
+                "next": f"/v1/{endpoint}?offset=50",
             },
             {"data": [_item("songs", item_id) for item_id in second]},
             {"data": [_item("albums", album_id)]},
@@ -238,7 +238,7 @@ async def test_album_tracks_follows_all_native_pages(
     assert [track.item_id for track in tracks] == first + second
     assert get_data.await_args_list == [
         call(endpoint, include="artists", limit=100, offset=0),
-        call(endpoint, include="artists", limit=100, offset=100),
+        call(endpoint, include="artists", limit=100, offset=50),
         call(f"catalog/au/albums/{album_id}", include="artists"),
     ]
     assert get_ratings.await_args_list == [
@@ -402,3 +402,90 @@ async def test_recent_stations_follow_apple_default_page_size(
         call("me/recent/radio-stations"),
         call("me/recent/radio-stations", offset=10),
     ]
+
+
+async def test_library_album_tracks_follow_native_offset(
+    manager: AppleMusicMediaManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Library album relationships preserve their include and next offset."""
+    endpoint = "me/library/albums/l.fixture/tracks"
+    manager.api.get_data.side_effect = [
+        {
+            "data": [_item("library-songs", "i.first")],
+            "next": f"/v1/{endpoint}?offset=1&limit=25&include=catalog%2Cartists",
+        },
+        {"data": [_item("library-songs", "i.second")]},
+    ]
+    monkeypatch.setattr(manager, "get_album", AsyncMock(return_value=None))
+    manager.api.get_ratings = AsyncMock(return_value={})
+    tracks = await manager.get_album_tracks("l.fixture")
+    assert [track.item_id for track in tracks] == ["i.first", "i.second"]
+    assert manager.api.get_data.await_args_list == [
+        call(endpoint, include="catalog,artists", limit=100, offset=0),
+        call(endpoint, include="catalog,artists", limit=25, offset=1),
+    ]
+
+
+@pytest.mark.parametrize(
+    "next_path",
+    [
+        "/v1/catalog/au/albums/123/tracks?offset=0",
+        "/v1/catalog/au/albums/456/tracks?offset=1",
+        "/v1/catalog/au/albums/123/tracks?offset=1&include=catalog",
+        "",
+    ],
+)
+async def test_album_tracks_reject_invalid_continuation(
+    manager: AppleMusicMediaManager, next_path: str
+) -> None:
+    """A malformed or nonadvancing cursor must not return a truncated album."""
+    manager.api.get_data.return_value = {
+        "data": [_item("songs", "1")],
+        "next": next_path,
+    }
+    with pytest.raises(ResourceTemporarilyUnavailable):
+        await manager.get_album_tracks("123")
+    manager.api.get_data.assert_awaited_once()
+
+
+@pytest.mark.parametrize("missing_page", [{}, {"data": []}])
+async def test_album_tracks_reject_missing_promised_page(
+    manager: AppleMusicMediaManager, missing_page: dict[str, Any]
+) -> None:
+    """Never cache incomplete results after a promised continuation."""
+    manager.api.get_data.side_effect = [
+        {
+            "data": [_item("songs", "1")],
+            "next": "/v1/catalog/au/albums/123/tracks?offset=1",
+        },
+        missing_page,
+    ]
+    with pytest.raises(ResourceTemporarilyUnavailable):
+        await manager.get_album_tracks("123")
+    assert manager.api.get_data.await_count == 2
+
+
+async def test_recent_station_command_requires_visible_provider() -> None:
+    """Personal history uses only the effective caller's authorised Apple instance."""
+    controller = MusicController.__new__(MusicController)
+    controller.mass = Mock()
+    controller.get_active_provider_instances = Mock(  # type: ignore[method-assign]
+        return_value=["apple_music--visible", "other"]
+    )
+    provider = Mock()
+    provider.domain = "apple_music"
+    provider.media_manager.catalogue_station_metadata = AsyncMock(
+        return_value={"items": [], "more": False, "continuation": None}
+    )
+    controller.mass.get_provider.return_value = provider
+    with pytest.raises(InvalidProviderID):
+        await controller.apple_station_metadata("apple_music--hidden", "recent")
+    controller.mass.get_provider.assert_not_called()
+    await controller.apple_station_metadata("apple_music--visible", "recent")
+    provider.media_manager.catalogue_station_metadata.assert_awaited_once_with(
+        "recent", None, None
+    )
+    provider.domain = "other"
+    with pytest.raises(InvalidProviderID):
+        await controller.apple_station_metadata("other", "recent")
+    assert provider.media_manager.catalogue_station_metadata.await_count == 1

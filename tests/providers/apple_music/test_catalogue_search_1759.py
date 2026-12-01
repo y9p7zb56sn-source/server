@@ -9,7 +9,9 @@ from urllib.parse import urlencode
 
 import pytest
 from music_assistant_models.enums import MediaType
-from music_assistant_models.errors import ResourceTemporarilyUnavailable
+from music_assistant_models.errors import InvalidProviderID, ResourceTemporarilyUnavailable
+
+from music_assistant.controllers.music import MusicController
 
 from music_assistant.providers.apple_music.api_client import AppleMusicAPIClient
 from music_assistant.providers.apple_music.media import AppleMusicMediaManager
@@ -243,3 +245,77 @@ async def test_album_tracks_follows_all_native_pages(
         call([album_id], MediaType.ALBUM),
         call(first + second, MediaType.TRACK),
     ]
+
+
+async def test_catalogue_consumer_can_continue_past_fifty(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """The caller follows the provider's next link, including after 50 results."""
+    pages = [[str(n) for n in range(start, min(start + 25, 62))] for start in (0, 25, 50)]
+    manager.api.get_data.side_effect = [
+        {"results": {"albums": _group("albums", pages[0], 25)}},
+        {"results": {"albums": _group("albums", pages[1], 50)}},
+        {"results": {"albums": _group("albums", pages[2])}},
+    ]
+    continuation = None
+    ids = []
+    for index in range(3):
+        result = await manager.catalogue_search_page(TERM, "albums", continuation)
+        ids.extend(row["item_id"] for row in result["items"])
+        continuation = result["continuation"]
+        assert result["more"] is (index < 2)
+    assert ids == [item_id for page in pages for item_id in page]
+    assert continuation is None
+    assert manager.api.get_data.await_args_list == [
+        call(ENDPOINT, term=TERM, types="albums", limit=25),
+        call(ENDPOINT, term=TERM, types="albums", limit=25, offset=25),
+        call(ENDPOINT, term=TERM, types="albums", limit=25, offset=50),
+    ]
+
+
+async def test_catalogue_consumer_rejects_cross_type_or_query_continuation(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """Do not fetch a continuation for a different search or media category."""
+    for term, kind in ((TERM, "songs"), ("another query", "albums")):
+        with pytest.raises(ResourceTemporarilyUnavailable):
+            await manager.catalogue_search_page(term, kind, _next("albums", 25))
+    manager.api.get_data.assert_not_awaited()
+
+
+async def test_catalogue_consumer_missing_and_nonadvancing_pages(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """Never report a broken continuation as successful exhaustion."""
+    manager.api.get_data.side_effect = [
+        {"results": {}},
+        {"results": {"albums": _group("albums", ["1"], 25)}},
+    ]
+    for _ in range(2):
+        with pytest.raises(ResourceTemporarilyUnavailable):
+            await manager.catalogue_search_page(TERM, "albums", _next("albums", 25))
+
+
+async def test_catalogue_command_requires_visible_apple_instance() -> None:
+    """The new command must reject hidden and non-Apple provider instances."""
+    controller = MusicController.__new__(MusicController)
+    controller.mass = Mock()
+    controller.get_active_provider_instances = Mock(  # type: ignore[method-assign]
+        return_value=["apple_music--visible", "other"]
+    )
+    provider = Mock()
+    provider.domain = "apple_music"
+    provider.media_manager.catalogue_search_page = AsyncMock(
+        return_value={"items": [], "continuation": None, "more": False}
+    )
+    controller.mass.get_provider.return_value = provider
+    with pytest.raises(InvalidProviderID):
+        await controller.apple_catalogue_search_page("apple_music--hidden", TERM, "albums")
+    controller.mass.get_provider.assert_not_called()
+    result = await controller.apple_catalogue_search_page("apple_music--visible", TERM, "albums")
+    assert result["more"] is False
+    provider.media_manager.catalogue_search_page.assert_awaited_once_with(TERM, "albums", None)
+    provider.domain = "other"
+    with pytest.raises(InvalidProviderID):
+        await controller.apple_catalogue_search_page("other", TERM, "albums")
+    assert provider.media_manager.catalogue_search_page.await_count == 1

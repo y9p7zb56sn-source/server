@@ -96,6 +96,63 @@ class AppleMusicMediaManager:
                 searchresult.playlists = [parse_playlist(self.provider, item) for item in items]
         return searchresult
 
+    async def catalogue_search_page(
+        self, search_query: str, searchtype: str, continuation: str | None = None
+    ) -> dict[str, Any]:
+        """Read one genuine Apple page without imposing a total result cap."""
+        parsers = {
+            "artists": parse_artist,
+            "albums": parse_album,
+            "songs": parse_track,
+            "playlists": parse_playlist,
+        }
+        if searchtype not in parsers:
+            raise ResourceTemporarilyUnavailable("Unsupported Apple catalogue type")
+        term = search_query.strip().replace("/", " ").replace("'", "")
+        if not term.strip() or len(term) > 200:
+            raise ResourceTemporarilyUnavailable("Invalid Apple catalogue query")
+        endpoint = f"catalog/{self.provider._storefront}/search"
+        offset = 0
+        page_size = 25
+        if continuation is not None:
+            if not isinstance(continuation, str) or len(continuation) > 2048:
+                raise ResourceTemporarilyUnavailable("Invalid Apple catalogue continuation")
+            offset = self._search_next_offset(continuation, endpoint, term, searchtype, 0)
+            params = parse_qs(urlsplit(continuation).query)
+            if "limit" in params:
+                page_size = int(params["limit"][0])
+        kwargs = {"offset": offset} if continuation is not None else {}
+        response = await self.api.get_data(
+            endpoint, term=term, types=searchtype, limit=page_size, **kwargs
+        )
+        groups = self._search_groups(response)
+        if searchtype not in groups:
+            if continuation is not None:
+                raise ResourceTemporarilyUnavailable("Missing Apple catalogue continuation")
+            return {"items": [], "continuation": None, "more": False}
+        group = groups[searchtype]
+        if not isinstance(group, dict) or not isinstance(group.get("data"), list):
+            raise ResourceTemporarilyUnavailable("Invalid Apple catalogue search page")
+        items = []
+        seen: set[str] = set()
+        for item in group["data"]:
+            if not isinstance(item, dict) or item.get("type") != searchtype:
+                raise ResourceTemporarilyUnavailable("Invalid Apple catalogue search item")
+            item_id = item.get("id")
+            if not isinstance(item_id, str) or not item_id:
+                raise ResourceTemporarilyUnavailable("Missing Apple catalogue search identity")
+            if item_id not in seen:
+                seen.add(item_id)
+                parsed = parsers[searchtype](self.provider, item)
+                if parsed is not None:
+                    items.append(parsed.to_dict())
+        next_path = group.get("next")
+        if next_path is not None:
+            if not isinstance(next_path, str) or len(next_path) > 2048:
+                raise ResourceTemporarilyUnavailable("Invalid Apple catalogue continuation")
+            self._search_next_offset(next_path, endpoint, term, searchtype, offset)
+        return {"items": items, "continuation": next_path, "more": next_path is not None}
+
     @staticmethod
     def _search_groups(response: dict[str, Any]) -> dict[str, Any]:
         """Do not cache missing/malformed response envelopes as empty search results."""

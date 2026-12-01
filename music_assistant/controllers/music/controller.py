@@ -146,6 +146,7 @@ if TYPE_CHECKING:
     from music_assistant.helpers.json import SerializableType
     from music_assistant.models import ProviderInstanceType
     from music_assistant.models.provider import Provider
+    from music_assistant.providers.apple_music.provider import AppleMusicProvider
     from music_assistant.providers.builtin import BuiltinProvider
 
 
@@ -434,6 +435,27 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
             for task in self.mass.tasks.get_tasks_by_metadata(task_domain="music_sync")
             if task.status in (TaskStatus.PENDING, TaskStatus.RUNNING)
         ]
+
+    @api_command(
+        "music/apple_catalogue_search_page", required_scope=Scope.LIBRARY_READ, allow_impersonation=True
+    )
+    async def apple_catalogue_search_page(
+        self,
+        provider_instance: str,
+        search_query: str,
+        searchtype: str,
+        continuation: str | None = None,
+    ) -> dict[str, Any]:
+        """Read one page from the exact Apple provider visible to the current user."""
+        if provider_instance not in self.get_active_provider_instances():
+            raise InvalidProviderID("Apple Music provider is unavailable")
+        provider = self.mass.get_provider(provider_instance, provider_type=MusicProvider)
+        if not provider or provider.domain != "apple_music":
+            raise InvalidProviderID("Apple Music provider is unavailable")
+        async with asyncio.timeout(SEARCH_PROVIDER_HARD_TIMEOUT):
+            return await cast("AppleMusicProvider", provider).media_manager.catalogue_search_page(
+                search_query, searchtype, continuation
+            )
 
     @api_command("music/search", required_scope=Scope.LIBRARY_READ, allow_impersonation=True)
     async def search(

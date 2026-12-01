@@ -18,14 +18,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-REVIEWED_SOURCE_COMMIT = "3ebc65c855cd8386e96de5b1a56db30fb51f4ac8"
+REVIEWED_SOURCE_COMMIT = "a4b4b767bb303df4544df90ad4b9a7193aa26b38"
 REQUIRED_BASE_IMAGE_ID = "sha256:e681b6aeedb25e639860b8c1e687578377277c2930908e3fa4cc7605501335ed"
 MODULE_BLOBS = {
     "music_assistant/controllers/music/controller.py": ("d76d48ebe8364b3ba31c3d1cec0f6a7ffb8555d0"),
     "music_assistant/controllers/music/media/tracks.py": (
         "53746f3f783f2bc7bce2f635dca7293046eb9aed"
     ),
-    "music_assistant/providers/apple_music/media.py": ("89d13d96a19442499fd989d33f9cbe5be4a17fe8"),
+    "music_assistant/providers/apple_music/media.py": ("bd8211c12393a53ab058ea5e49e152778e028b7a"),
     "music_assistant/providers/apple_music/provider.py": (
         "e8ab0338b407306e83f948f3c66db7d0c9f696bd"
     ),
@@ -39,8 +39,8 @@ MODULE_BLOBS = {
 # Independently reviewed Git blob identities for the two executable build inputs.
 # Never derive these pins from the files currently being staged.
 DEPLOY_BLOBS = {
-    "Dockerfile": "f8fc78a2b46d81a8a9e6e7126d32e5d9caef87d2",
-    "verify_image.py": "a260e34e14eb99ec3dcc9273cbdf5cf80a4ee7fc",
+    "Dockerfile": "74639755459850912a78d442810b408d8513022f",
+    "verify_image.py": "49d38fce08233f99ec5f1515c833d9cee43f60a1",
 }
 DEPLOY_FILES = tuple(DEPLOY_BLOBS)
 

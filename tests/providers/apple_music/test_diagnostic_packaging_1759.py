@@ -17,13 +17,16 @@ REQUIRED_BASE = STAGE["REQUIRED_BASE_IMAGE_ID"]
 SourceAdmissionError = STAGE["SourceAdmissionError"]
 
 
-def test_stage_exact_reviewed_five_modules_without_extras(tmp_path: Path) -> None:
-    """Stage only the five reviewed runtime sources into a new context."""
+def test_stage_exact_reviewed_six_modules_without_extras(tmp_path: Path) -> None:
+    """Stage only the six reviewed runtime sources into a new context."""
     output = tmp_path / "source-only-context"
     manifest = STAGE["stage"](REPO, output)
     assert manifest["reviewed_source_commit"] == STAGE["REVIEWED_SOURCE_COMMIT"]
     assert manifest["required_base_image_id"] == REQUIRED_BASE
     assert set(manifest["modules"]) == set(MODULE_BLOBS)
+    assert len(MODULE_BLOBS) == 6
+    assert "music_assistant/providers/apple_music/media.py" in MODULE_BLOBS
+    assert manifest["schema"] == "ma1759.a05_build_context.v1"
     assert {str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()} == set(
         MODULE_BLOBS
     ) | {"Dockerfile", "verify_image.py", "manifest.json"}

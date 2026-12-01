@@ -1,6 +1,6 @@
-# #1759 — Candidate-only native diagnostic image (SOURCE ONLY)
+# #1759 — A05 native catalogue image (SOURCE ONLY)
 
-Owner: Home Automation #1759. This directory belongs to fork draft PR #4.
+Owner: Home Automation #1759. This A05 branch belongs to fork draft PR #5. A04 PR #4 and its already-built image are immutable; this is a distinct successor source package, not permission to replace A04.
 **Not built, installed, authenticated, deployed or approved for restart.** It does
 not commission a receiver or grant Docker/NAS/Apple/Production authority.
 
@@ -8,31 +8,32 @@ not commission a receiver or grant Docker/NAS/Apple/Production authority.
 
 The prior two-module `deploy/media/ma1759/Dockerfile` in the Home Automation
 repository pinned an earlier provider source. It does **not** build this
-diagnostic. The new collector is part of the cumulative five-module runtime
+diagnostic. The A05 package is the cumulative six-module runtime
 delta from verified native fork baseline
 `e48f9ba8f2dd2a5db17ffc112cdb563795fcdcba` to source reference
-`a07290b33d07982d3bb91f6dd810cfbf5df26648`:
+`a4b4b767bb303df4544df90ad4b9a7193aa26b38`:
 
 | Source module | Git blob (SHA-1) |
 | --- | --- |
-| `music_assistant/controllers/music/controller.py` | `2fd0d9a1f60a5e64863832d4b19334ff70e858cf` |
+| `music_assistant/controllers/music/controller.py` | `d76d48ebe8364b3ba31c3d1cec0f6a7ffb8555d0` |
 | `music_assistant/controllers/music/media/tracks.py` | `53746f3f783f2bc7bce2f635dca7293046eb9aed` |
+| `music_assistant/providers/apple_music/media.py` | `bd8211c12393a53ab058ea5e49e152778e028b7a` |
 | `music_assistant/providers/apple_music/provider.py` | `e8ab0338b407306e83f948f3c66db7d0c9f696bd` |
 | `music_assistant/providers/apple_music/recommendations.py` | `4f27b7f0b282376bc08e8c06d0d96b8e25c9e28d` |
 | `music_assistant/providers/apple_music/readonly_diagnostic_1759.py` | `4623d6876f2d0fc9cd875c174616e5d6c23d6e71` |
 
-The controller includes the A04 provider-only Search correction.
+The controller retains A04 provider-only Search and adds A05 expanded-search cache isolation. The media manager adds A05 bounded Apple-issued catalogue continuation, complete album retrieval, native artist release views and station metadata. These candidate runtime pins are pending independent exact-head review; no image build or activation is authorised by this update.
 The updated source and packaging pins require exact-head independent review.
 
 These blob values are **Git object IDs, not installed file SHA-256**.
-The pure standard-library `stage.py` verifies all five before creating
-a new staging directory; it writes only the five modules, a fixed Dockerfile,
+The pure standard-library `stage.py` verifies all six before creating
+a new staging directory; it writes only the six modules, a fixed Dockerfile,
 a build-time verifier and a SHA-256 manifest. It refuses existing targets,
 changed blobs, symlinks and non-regular source files. It also pins the
 staged `Dockerfile` to reviewed Git blob
-`02b176bd0ee3c262b1518cc71e6a310d9154479e` and
+`74639755459850912a78d442810b408d8513022f` and
 `verify_image.py` to reviewed Git blob
-`d1ae263ef1dbadfe7dbe44cd69e95d2093d7722e`, independent of
+`49d38fce08233f99ec5f1515c833d9cee43f60a1`, independent of
 the candidate checkout's current file bytes. Both are rechecked during staging;
 tampering with either blocks creation of the destination. It has no Docker,
 network, credential or live runtime call.
@@ -49,16 +50,16 @@ network, credential or live runtime call.
 2. On the isolated builder, check out the **independently reviewed exact fork
    commit** (obtain its full 40-character SHA from the approved PR/CI record).
    Before staging, check `git rev-parse HEAD` equals that specific SHA,
-   `git status --porcelain` is empty, and the expected five module and two
+   `git status --porcelain` is empty, and the expected six module and two
    build-input Git blobs match the fixed pins in `stage.py`. Reject a dirty
    checkout, missing file or mismatched identity; do not stage from a moving
    branch, tag, unverified archive or a different commit. Stage a **new**
    absolute temporary directory with
    `python -B deploy/ma1759-diagnostic/stage.py <new-absolute-directory>`.
    Verify `MA1759_SOURCE_STAGING=PASS` and the resulting context contains
-   exactly five Python modules, `Dockerfile`, `verify_image.py` and
-   `manifest.json` (eight files). Before the Docker build, recheck the
-   staged packaging inputs' pinned Git blobs and all five module SHA-256
+   exactly six Python modules, `Dockerfile`, `verify_image.py` and
+   `manifest.json` (nine files). Before the Docker build, recheck the
+   staged packaging inputs' pinned Git blobs and all six module SHA-256
    values against `manifest.json`; preserve the exact checkout SHA and
    manifest SHA-256 with the isolated build evidence. Abort on any
    post-staging alteration or extra context file.
@@ -66,7 +67,7 @@ network, credential or live runtime call.
    Docker inspect `.Id` matches the fixed base SHA above **before** building.
    Use the staged Dockerfile and context with `--pull=false --network=none`;
    pass only the separately verified local image reference as `MA_BASE_IMAGE`.
-   The build overwrites exactly five known Python site-packages modules, reads
+   The build overwrites exactly six known Python site-packages modules, reads
    no `/data`, does not mount an account, and validates every installed
    file SHA-256 against the manifest. A matching source byte set is not
    equivalent to successful imports or genuine authenticated Apple data.
@@ -85,9 +86,9 @@ network, credential or live runtime call.
 
 ## Remaining evidence and permission gates
 
-- The actual runtime's installed five-module SHA-256 and comprehensive
+- The actual runtime's installed six-module SHA-256 and comprehensive
   Docker create-fields have **not** been authenticated. Their equivalence to
-  this source closure must be verified before any live swap.
+  this source closure must be verified before any live swap. The A04 recovery/import HOLD remains binding. This package does not admit a build or NAS import; retain the original A04 image and predecessor archive, and establish an approved isolated builder before any A05 build.
 - A private, preexisting MA client with `LIBRARY_READ` and `QUEUES_READ`
   and a fixed, authenticated candidate-only receiver remain unverified.
   Do not create a token, general API proxy, root receiver or SSH service

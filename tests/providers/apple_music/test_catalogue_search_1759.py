@@ -319,3 +319,38 @@ async def test_catalogue_command_requires_visible_apple_instance() -> None:
     with pytest.raises(InvalidProviderID):
         await controller.apple_catalogue_search_page("other", TERM, "albums")
     assert provider.media_manager.catalogue_search_page.await_count == 1
+
+
+@pytest.mark.parametrize("view", ["full-albums", "singles", "compilation-albums", "appears-on-albums"])
+async def test_catalogue_artist_release_view(
+    manager: AppleMusicMediaManager, view: str
+) -> None:
+    """Use the exact authored view and continue without title-based classification."""
+    endpoint = f"catalog/au/artists/158038/view/{view}"
+    continuation = f"/v1/{endpoint}?offset=25&limit=25"
+    manager.api.get_data.side_effect = [
+        {"data": [_item("albums", "1665303755")], "next": continuation},
+        {"data": [_item("albums", "1065975633")]},
+    ]
+    first = await manager.catalogue_artist_release_page("158038", view)
+    assert first["items"][0]["item_id"] == "1665303755"
+    assert first["continuation"] == continuation
+    second = await manager.catalogue_artist_release_page("158038", view, continuation)
+    assert second["items"][0]["item_id"] == "1065975633"
+    assert second["more"] is False
+    assert manager.api.get_data.await_args_list == [
+        call(endpoint, limit=25),
+        call(endpoint, limit=25, offset=25),
+    ]
+
+
+async def test_artist_release_view_rejects_cross_artist_or_view(
+    manager: AppleMusicMediaManager,
+) -> None:
+    """A continuation cannot navigate to a different artist or release relationship."""
+    for artist_id, view in (("123", "full-albums"), ("158038", "singles")):
+        with pytest.raises(ResourceTemporarilyUnavailable):
+            await manager.catalogue_artist_release_page(
+                artist_id, view, "/v1/catalog/au/artists/158038/view/full-albums?offset=25"
+            )
+    manager.api.get_data.assert_not_awaited()

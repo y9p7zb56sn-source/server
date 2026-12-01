@@ -153,6 +153,72 @@ class AppleMusicMediaManager:
             self._search_next_offset(next_path, endpoint, term, searchtype, offset)
         return {"items": items, "continuation": next_path, "more": next_path is not None}
 
+    async def catalogue_artist_release_page(
+        self, artist_id: str, view: str, continuation: str | None = None
+    ) -> dict[str, Any]:
+        """Read the artist's actual Apple-authored release relationship view."""
+        if view not in {"full-albums", "singles", "compilation-albums", "appears-on-albums"}:
+            raise ResourceTemporarilyUnavailable("Unsupported Apple artist release view")
+        if re.fullmatch(r"[0-9]{1,20}", artist_id) is None:
+            raise ResourceTemporarilyUnavailable("Apple catalogue artist identity required")
+        endpoint = f"catalog/{self.provider._storefront}/artists/{artist_id}/view/{view}"
+        offset = 0
+        page_size = 25
+        if continuation is not None:
+            offset, page_size = self._artist_view_cursor(continuation, endpoint, 0)
+        kwargs = {"offset": offset} if continuation is not None else {}
+        response = await self.api.get_data(endpoint, limit=page_size, **kwargs)
+        if not isinstance(response.get("data"), list):
+            raise ResourceTemporarilyUnavailable("Incomplete Apple artist release view")
+        items = []
+        seen: set[str] = set()
+        for item in response["data"]:
+            if not isinstance(item, dict) or item.get("type") != "albums":
+                raise ResourceTemporarilyUnavailable("Invalid Apple artist release")
+            item_id = item.get("id")
+            if not isinstance(item_id, str) or not item_id:
+                raise ResourceTemporarilyUnavailable("Missing Apple artist release identity")
+            if item_id not in seen:
+                seen.add(item_id)
+                parsed = parse_album(self.provider, item)
+                if parsed is not None:
+                    items.append(parsed.to_dict())
+        next_path = response.get("next")
+        if next_path is not None:
+            self._artist_view_cursor(next_path, endpoint, offset)
+        return {"items": items, "continuation": next_path, "more": next_path is not None}
+
+    @staticmethod
+    def _artist_view_cursor(
+        continuation: object, endpoint: str, previous_offset: int
+    ) -> tuple[int, int]:
+        """Admit only a relative, advancing link for this artist and view."""
+        error = "Invalid Apple artist release continuation"
+        if not isinstance(continuation, str) or len(continuation) > 2048:
+            raise ResourceTemporarilyUnavailable(error)
+        try:
+            url = urlsplit(continuation)
+            params = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+        except ValueError as err:
+            raise ResourceTemporarilyUnavailable(error) from err
+        if (
+            url.scheme or url.netloc or url.fragment or url.path != f"/v1/{endpoint}"
+            or set(params) - {"offset", "limit"}
+        ):
+            raise ResourceTemporarilyUnavailable(error)
+        offsets = params.get("offset", [])
+        limits = params.get("limit", ["25"])
+        if (
+            len(offsets) != 1 or re.fullmatch(r"[0-9]{1,12}", offsets[0]) is None
+            or len(limits) != 1 or re.fullmatch(r"[0-9]{1,3}", limits[0]) is None
+            or not 1 <= int(limits[0]) <= 100
+        ):
+            raise ResourceTemporarilyUnavailable(error)
+        offset = int(offsets[0])
+        if offset <= previous_offset:
+            raise ResourceTemporarilyUnavailable(error)
+        return offset, int(limits[0])
+
     @staticmethod
     def _search_groups(response: dict[str, Any]) -> dict[str, Any]:
         """Do not cache missing/malformed response envelopes as empty search results."""

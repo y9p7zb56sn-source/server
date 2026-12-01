@@ -457,6 +457,27 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
                 search_query, searchtype, continuation
             )
 
+    @api_command(
+        "music/apple_artist_release_page", required_scope=Scope.LIBRARY_READ, allow_impersonation=True
+    )
+    async def apple_artist_release_page(
+        self,
+        provider_instance: str,
+        artist_id: str,
+        view: str,
+        continuation: str | None = None,
+    ) -> dict[str, Any]:
+        """Read a genuine release classification from the selected visible Apple provider."""
+        if provider_instance not in self.get_active_provider_instances():
+            raise InvalidProviderID("Apple Music provider is unavailable")
+        provider = self.mass.get_provider(provider_instance, provider_type=MusicProvider)
+        if not provider or provider.domain != "apple_music":
+            raise InvalidProviderID("Apple Music provider is unavailable")
+        async with asyncio.timeout(SEARCH_PROVIDER_HARD_TIMEOUT):
+            return await cast("AppleMusicProvider", provider).media_manager.catalogue_artist_release_page(
+                artist_id, view, continuation
+            )
+
     @api_command("music/search", required_scope=Scope.LIBRARY_READ, allow_impersonation=True)
     async def search(
         self,

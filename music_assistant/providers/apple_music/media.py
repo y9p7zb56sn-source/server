@@ -578,9 +578,7 @@ class AppleMusicMediaManager:
             if not isinstance(page, list) or (offset and not page):
                 raise ResourceTemporarilyUnavailable("Incomplete Apple album track page")
             if any(
-                not isinstance(row, dict)
-                or not isinstance(row.get("id"), str)
-                or not row["id"]
+                not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]
                 for row in page
             ):
                 raise ResourceTemporarilyUnavailable("Invalid Apple album track identity")
@@ -591,7 +589,10 @@ class AppleMusicMediaManager:
             if not page:
                 raise ResourceTemporarilyUnavailable("Empty Apple album continuation page")
             paging = self._relationship_cursor(
-                continuation, endpoint, {"include": include}, offset,
+                continuation,
+                endpoint,
+                {"include": include},
+                offset,
                 error="Invalid Apple album track continuation",
             )
             offset = paging["offset"]

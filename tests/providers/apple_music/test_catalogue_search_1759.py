@@ -482,9 +482,7 @@ async def test_recent_station_command_requires_visible_provider() -> None:
         await controller.apple_station_metadata("apple_music--hidden", "recent")
     controller.mass.get_provider.assert_not_called()
     await controller.apple_station_metadata("apple_music--visible", "recent")
-    provider.media_manager.catalogue_station_metadata.assert_awaited_once_with(
-        "recent", None, None
-    )
+    provider.media_manager.catalogue_station_metadata.assert_awaited_once_with("recent", None, None)
     provider.domain = "other"
     with pytest.raises(InvalidProviderID):
         await controller.apple_station_metadata("other", "recent")

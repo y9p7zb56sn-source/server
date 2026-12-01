@@ -11,6 +11,7 @@ import pytest
 from music_assistant_models.enums import MediaType
 from music_assistant_models.errors import ResourceTemporarilyUnavailable
 
+from music_assistant.providers.apple_music.api_client import AppleMusicAPIClient
 from music_assistant.providers.apple_music.media import AppleMusicMediaManager
 
 if TYPE_CHECKING:
@@ -204,4 +205,41 @@ async def test_catalogue_search_returns_existing_bridge_limit(
     assert manager.api.get_data.await_args_list == [
         call(ENDPOINT, term=TERM, types="albums", limit=25),
         call(ENDPOINT, term=TERM, types="albums", limit=25, offset=25),
+    ]
+
+async def test_album_tracks_follows_all_native_pages(
+    manager: AppleMusicMediaManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Album tracks use the existing paged client rather than its first response."""
+    album_id = "1665303755"
+    endpoint = f"catalog/au/albums/{album_id}/tracks"
+    first = [str(index) for index in range(1000, 1100)]
+    second = ["1100", "1101"]
+    client = AppleMusicAPIClient(manager.provider)
+    get_data = AsyncMock(
+        side_effect=[
+            {
+                "data": [_item("songs", item_id) for item_id in first],
+                "next": f"/v1/{endpoint}?offset=100",
+            },
+            {"data": [_item("songs", item_id) for item_id in second]},
+            {"data": [_item("albums", album_id)]},
+        ]
+    )
+    get_ratings = AsyncMock(return_value={})
+    monkeypatch.setattr(client, "get_data", get_data)
+    monkeypatch.setattr(client, "get_ratings", get_ratings)
+    monkeypatch.setattr(manager, "api", client)
+
+    tracks = await manager.get_album_tracks(album_id)
+
+    assert [track.item_id for track in tracks] == first + second
+    assert get_data.await_args_list == [
+        call(endpoint, include="artists", limit=100, offset=0),
+        call(endpoint, include="artists", limit=100, offset=100),
+        call(f"catalog/au/albums/{album_id}", include="artists"),
+    ]
+    assert get_ratings.await_args_list == [
+        call([album_id], MediaType.ALBUM),
+        call(first + second, MediaType.TRACK),
     ]

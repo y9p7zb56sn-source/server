@@ -289,20 +289,23 @@ class AppleMusicMediaManager:
             library_id_override=library_id_override,
         )
 
-    @use_cache(cache_checksum=PARSED_ITEM_CACHE_CHECKSUM, allow_expired_cache=True)
+    @use_cache(
+        cache_checksum=f"{PARSED_ITEM_CACHE_CHECKSUM}:complete-album-tracks",
+        allow_expired_cache=True,
+    )
     async def get_album_tracks(self, prov_album_id: str) -> list[Track]:
-        """Get all album tracks for given album id."""
+        """Get every available album track in provider order."""
         if is_library_id(prov_album_id):
             endpoint = f"me/library/albums/{prov_album_id}/tracks"
-            response = await self.api.get_data(endpoint, include="catalog,artists")
+            rows = await self.api.get_all_items(endpoint, include="catalog,artists")
         else:
             endpoint = f"catalog/{self.provider._storefront}/albums/{prov_album_id}/tracks"
-            response = await self.api.get_data(endpoint, include="artists")
+            rows = await self.api.get_all_items(endpoint, include="artists")
         album = await self.get_album(prov_album_id)
-        track_ids = [track_obj["id"] for track_obj in response["data"] if "id" in track_obj]
+        track_ids = [track_obj["id"] for track_obj in rows if "id" in track_obj]
         rating_response = await self.api.get_ratings(track_ids, MediaType.TRACK)
         tracks = []
-        for track_obj in response["data"]:
+        for track_obj in rows:
             if "id" not in track_obj:
                 continue
             track = parse_track(self.provider, track_obj, rating_response.get(track_obj["id"]))
